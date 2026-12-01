@@ -19,8 +19,14 @@ export interface StyledParagraph {
   elements?: Array<{ textRun?: { content?: string | null; textStyle?: StyledTextStyle | null } | null }> | null;
   paragraphStyle?: { namedStyleType?: string | null } | null;
 }
+/** A piece of a document's body: a paragraph, or a table whose cells hold more pieces. */
+export interface StyledElement {
+  paragraph?: StyledParagraph | null;
+  table?: { tableRows?: Array<{ tableCells?: Array<{ content?: StyledElement[] | null }> | null }> | null } | null;
+  tableOfContents?: { content?: StyledElement[] | null } | null;
+}
 export interface StyledDoc {
-  body?: { content?: Array<{ paragraph?: StyledParagraph | null }> | null } | null;
+  body?: { content?: StyledElement[] | null } | null;
   namedStyles?: { styles?: Array<{ namedStyleType?: string | null; textStyle?: StyledTextStyle | null }> | null } | null;
 }
 
@@ -37,6 +43,17 @@ const END = /to avoid eviction/i;
 /** Google Docs' own size for normal text when a document does not set one. */
 const DOCS_DEFAULT_SIZE = 11;
 
+/** Every paragraph in reading order, including those inside table cells, which templates often use for layout. */
+function allParagraphs(content: StyledElement[] | null | undefined): StyledParagraph[] {
+  const out: StyledParagraph[] = [];
+  for (const c of content ?? []) {
+    if (c.paragraph) out.push(c.paragraph);
+    for (const row of c.table?.tableRows ?? []) for (const cell of row.tableCells ?? []) out.push(...allParagraphs(cell.content));
+    if (c.tableOfContents) out.push(...allParagraphs(c.tableOfContents.content));
+  }
+  return out;
+}
+
 function paragraphText(p: StyledParagraph): string {
   return (p.elements ?? []).map((e) => e.textRun?.content ?? "").join("");
 }
@@ -52,7 +69,7 @@ export function verifyCityDisclosure(doc: StyledDoc, rules: CityRules): Disclosu
   for (const s of doc.namedStyles?.styles ?? []) if (s.namedStyleType) named.set(s.namedStyleType, s.textStyle ?? {});
   const normal = named.get("NORMAL_TEXT") ?? {};
 
-  const paragraphs = (doc.body?.content ?? []).flatMap((c) => (c.paragraph ? [c.paragraph] : []));
+  const paragraphs = allParagraphs(doc.body?.content);
   const startIndex = paragraphs.findIndex((p) => START.test(paragraphText(p)));
   if (startIndex === -1) {
     return {
