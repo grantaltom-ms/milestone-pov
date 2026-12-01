@@ -9,21 +9,20 @@
  *   - RCW 1.12.040: the service day is not counted, and a last day on a Saturday, Sunday or legal holiday moves to
  *     the next day that is none of those.
  *   - RCW 59.12.030(3), as amended by HB 1003 (effective July 27, 2025): five more days when the notice is mailed
- *     (left with someone and mailed, or posted and mailed). HB 2664 (June 11, 2026) allows first-class mail alone,
- *     which gets the same five days.
+ *     (left with someone and mailed, or posted and mailed). Mail alone is not service: HB 2664 (June 11, 2026)
+ *     only dropped certified mail, and the copy is still mailed alongside another way (RCW 59.12.040).
  *   - Holidays: RCW 1.16.050, the same list as the public app's wa_legal_holidays (migration 0055). A holiday on a
  *     Sunday is observed the Monday after; on a Saturday, the Friday before.
  *
  * Dates are plain "YYYY-MM-DD" strings handled in UTC, so the server's time zone never shifts a day.
  */
 
-export type ServiceMethod = "personal" | "substituted" | "post_and_mail" | "mail";
+export type ServiceMethod = "personal" | "substituted" | "post_and_mail";
 
 export const SERVICE_METHODS: ReadonlyArray<{ method: ServiceMethod; label: string; mailed: boolean }> = [
   { method: "personal", label: "Handed to each tenant in person", mailed: false },
   { method: "substituted", label: "Left with someone at the unit, and mailed", mailed: true },
   { method: "post_and_mail", label: "Posted on the door, and mailed", mailed: true },
-  { method: "mail", label: "First-class mail only", mailed: true },
 ];
 
 const DAY_MS = 86_400_000;
@@ -106,7 +105,7 @@ export function payByDatesText(serviceDate: string, noticeDays: number): string 
   return (
     `:calendar: *Pay-by date to write on the notice if it is served ${formatLongDate(serviceDate)}:*\n` +
     `• Handed to each tenant in person: *${inPerson}*\n` +
-    `• Left with someone, posted on the door, or mailed (5 extra days): *${mailed}*\n` +
+    `• Left with someone and mailed, or posted on the door and mailed (5 extra days): *${mailed}*\n` +
     `_Served on another day? The date moves with it. Weekends and holidays are skipped._`
   );
 }
