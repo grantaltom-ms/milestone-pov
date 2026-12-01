@@ -24,6 +24,22 @@ export interface CityRules {
   requiredPreflightChecks: string[];
 }
 
+/**
+ * Charges that are not rent under RCW 59.18.030, so a pay or vacate notice may not demand them anywhere in
+ * Washington, not only in Seattle. Move-in and COVID repayment installments are not on this list: RCW 59.18.283(3)
+ * lets a notice demand them.
+ */
+export const WA_NOT_RENT_CATEGORIES: readonly string[] = [
+  "late_fee",
+  "attorney_fee",
+  "notice_fee",
+  "service_fee",
+  "nsf_fee",
+  "damage_charge",
+  "deposit",
+  "one_time_fee",
+];
+
 export const cityRules: Record<string, CityRules> = {
   Seattle: {
 
@@ -43,16 +59,7 @@ export const cityRules: Record<string, CityRules> = {
       "covid_repayment_installment",
       "other_recurring_periodic_lease_charge",
     ],
-    disallowedDemandCategories: [
-      "late_fee",
-      "attorney_fee",
-      "notice_fee",
-      "service_fee",
-      "nsf_fee",
-      "damage_charge",
-      "deposit",
-      "one_time_fee",
-    ],
+    disallowedDemandCategories: [...WA_NOT_RENT_CATEGORIES],
     requiredPreflightChecks: [
       "Seattle city eviction language included in template",
       "Right-to-legal-counsel language included in template",
@@ -70,6 +77,7 @@ export const cityRules: Record<string, CityRules> = {
     lateFeeCap: { type: "flat", amount: 10, period: "month" },
     prohibitOtherLatePaymentFees: true,
     excludeLateFeesFromDemand: true,
+    disallowedDemandCategories: [...WA_NOT_RENT_CATEGORIES],
     requiredPreflightChecks: [
       "Burien 16-point bold disclosure included in template",
       "Rental housing business license compliance confirmed",
@@ -84,6 +92,7 @@ export const cityRules: Record<string, CityRules> = {
     disclosureFontSizePt: 16,
     disclosureBold: true,
     excludeLateFeesFromDemand: true,
+    disallowedDemandCategories: [...WA_NOT_RENT_CATEGORIES],
     cityDisclosureTextMustBeAttorneyEditable: true,
     requiredPreflightChecks: [
       "SeaTac 16-point bold disclosure included in template",
@@ -98,6 +107,7 @@ export const cityRules: Record<string, CityRules> = {
     requiresCityPayOrVacateDisclosure: false,
     lateFeeCap: { type: "percentOfMonthlyRent", percent: 1.5 },
     excludeLateFeesFromDemand: true,
+    disallowedDemandCategories: [...WA_NOT_RENT_CATEGORIES],
     requiredPreflightChecks: [
       "No Redmond-specific pay-or-vacate disclosure found — statewide form used",
       "Late fees excluded from demand",
@@ -108,6 +118,7 @@ export const cityRules: Record<string, CityRules> = {
 
     requiresCityPayOrVacateDisclosure: false,
     excludeLateFeesFromDemand: true,
+    disallowedDemandCategories: [...WA_NOT_RENT_CATEGORIES],
     requiredPreflightChecks: [
       "No Renton-specific pay-or-vacate disclosure found — statewide form used",
       "Rental registration/inspection compliance reviewed (if applicable)",
@@ -118,6 +129,7 @@ export const cityRules: Record<string, CityRules> = {
 
     requiresCityPayOrVacateDisclosure: false,
     excludeLateFeesFromDemand: true,
+    disallowedDemandCategories: [...WA_NOT_RENT_CATEGORIES],
     requiredPreflightChecks: [
       "No Des Moines-specific pay-or-vacate disclosure found — statewide form used",
     ],
@@ -127,6 +139,7 @@ export const cityRules: Record<string, CityRules> = {
 
     requiresCityPayOrVacateDisclosure: false,
     excludeLateFeesFromDemand: true,
+    disallowedDemandCategories: [...WA_NOT_RENT_CATEGORIES],
     requiredPreflightChecks: [
       "No Bellevue-specific pay-or-vacate disclosure found — statewide form used",
     ],
@@ -136,6 +149,7 @@ export const cityRules: Record<string, CityRules> = {
 
     requiresCityPayOrVacateDisclosure: false,
     excludeLateFeesFromDemand: true,
+    disallowedDemandCategories: [...WA_NOT_RENT_CATEGORIES],
     requiredPreflightChecks: [
       "No Issaquah-specific pay-or-vacate disclosure found — statewide form used",
       "Rent-increase rules handled separately — not part of pay-or-vacate notice",
@@ -159,6 +173,7 @@ export function getRulesForJurisdiction(jurisdiction: string): CityRules {
   // Safe statewide fallback
   return {
     excludeLateFeesFromDemand: true,
+    disallowedDemandCategories: [...WA_NOT_RENT_CATEGORIES],
     requiredPreflightChecks: [
       `No city-specific rules found for "${jurisdiction}" — statewide form used`,
       "Verify with counsel before serving",

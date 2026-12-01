@@ -246,3 +246,46 @@ describe("repeated real-world use", () => {
     assert.equal(generateNotice(tenant(), "Seattle", templateWithoutDeclaration()).check.ok, false);
   });
 });
+
+describe("charges that are not rent, in every Washington city", () => {
+  // RCW 59.18.030: these are not rent, so no city's notice may demand them. Installments may be demanded
+  // (RCW 59.18.283(3)).
+  const withFees = () =>
+    tenant({
+      recurring_fees: [
+        { description: "Parking - March 2026", amount: 150, date: "2026-03-01", category: "parking" },
+        { description: "Move-in installment", amount: 200, date: "2026-03-01", category: "move_in_installment" },
+        { description: "NSF Fee", amount: 35, date: "2026-03-05", category: "nsf_fee" },
+        { description: "Attorney Fee", amount: 300, date: "2026-03-07", category: "attorney_fee" },
+        { description: "Notice Fee", amount: 25, date: "2026-03-07", category: "notice_fee" },
+        { description: "Carpet Damage", amount: 400, date: "2026-03-08", category: "damage_charge" },
+      ],
+      rent_charges: [
+        { description: "Rental Charges - March 2026", amount: 2400, date: "2026-03-01", category: "monthly_rent" },
+        // A fee that the parse put in the wrong group still has to come off the notice.
+        { description: "Service Fee", amount: 40, date: "2026-03-02", category: "service_fee" },
+      ],
+    });
+  // 2400 rent + 185 utilities + 150 parking + 200 installment - 500 paid.
+  const EXPECTED = 2400 + 185 + 150 + 200 - 500;
+
+  for (const jurisdiction of [...Object.keys(cityRules), "Kirkland", "Tacoma", "Federal Way"]) {
+    test(`${jurisdiction}: fees stay off the total and off the printed lines`, () => {
+      const { totals, text, check } = generateNotice(withFees(), jurisdiction, goodTemplate());
+      assert.equal(check.ok, true, check.problems.join(" | "));
+      assert.equal(totals.totalDue, EXPECTED);
+      for (const fee of ["NSF Fee", "Attorney Fee", "Notice Fee", "Carpet Damage", "Service Fee", "Late Fees"]) {
+        assert.doesNotMatch(text, new RegExp(fee), `${fee} must not print on a ${jurisdiction} notice`);
+      }
+      assert.match(text, /Parking - March 2026/);
+      assert.match(text, /Move-in installment/);
+      assert.match(text, new RegExp(`TOTAL DUE: ${formatCurrency(EXPECTED).replace("$", "\\$")}`));
+    });
+  }
+
+  test("running the same report many times gives the same notice and leaves the rules unchanged", () => {
+    const first = generateNotice(withFees(), "Burien", goodTemplate()).text;
+    for (let i = 0; i < 10; i++) assert.equal(generateNotice(withFees(), "Burien", goodTemplate()).text, first);
+    assert.equal(getRulesForJurisdiction("Burien").disallowedDemandCategories?.length, 8);
+  });
+});

@@ -9,6 +9,10 @@ export interface NoticeTotals {
   lateFeeTotal: number;
   totalDue: number;
   excludedCharges: Array<{ description: string; amount: number; reason: string }>;
+  /** The lines the notice demands, after the city's rules took out what may not be demanded. */
+  allowedRent: Charge[];
+  allowedUtilities: Charge[];
+  allowedRecurring: Charge[];
 }
 
 const DAYS_TO_WORDS: Record<string, string> = {
@@ -94,6 +98,9 @@ export function calculateTotals(
     lateFeeTotal,
     totalDue,
     excludedCharges: excluded,
+    allowedRent,
+    allowedUtilities,
+    allowedRecurring,
   };
 }
 
@@ -113,10 +120,6 @@ export function buildReplacements(
       })
       .join("\n") || "None";
   }
-
-  const allowedRecurring = parsed.recurring_fees.filter(
-    (c) => !totals.excludedCharges.some((e) => e.description === c.description)
-  );
 
   return {
     // Tenant & property
@@ -138,9 +141,10 @@ export function buildReplacements(
     "<<TOTAL_DUE>>":    formatCurrency(totals.totalDue),
 
     // Line items — matched to template placeholder names
-    "<<RENT_LINES>>":    chargeLines(parsed.rent_charges),
-    "<<UTIL_LINES>>":    chargeLines(parsed.utility_charges),
-    "<<OTHER_LINES>>":   chargeLines(allowedRecurring),
+    // The printed lines match the totals: a charge left out of the demand is left off the notice too.
+    "<<RENT_LINES>>":    chargeLines(totals.allowedRent),
+    "<<UTIL_LINES>>":    chargeLines(totals.allowedUtilities),
+    "<<OTHER_LINES>>":   chargeLines(totals.allowedRecurring),
     "<<PAYMENT_LINES>>": chargeLines(parsed.payments),
 
     // Owner & signing info — from mapping sheet columns J, K, D

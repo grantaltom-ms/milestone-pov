@@ -2,10 +2,12 @@ import { waitUntil } from "@vercel/functions";
 import { WebClient } from "@slack/web-api";
 import { verifySlackRequest } from "@/lib/slack-verify";
 import { parsePdfWithClaude } from "@/lib/claude";
-import { lookupProperty, copyTemplate, replaceTextInDoc, fetchDocPages, docUrl } from "@/lib/google";
+import { lookupProperty, copyTemplate, replaceTextInDoc, fetchDocument, docUrl } from "@/lib/google";
 import { calculateTotals, formatCurrency, buildReplacements } from "@/lib/notice";
 import { getRulesForJurisdiction, checkServiceableState } from "@/lib/city-rules";
-import { verifyDeclarationOfService, declarationWarningText } from "@/lib/declaration";
+import { verifyDeclarationOfService, declarationWarningText, extractPages } from "@/lib/declaration";
+import { verifyCityDisclosure, disclosureWarningText } from "@/lib/disclosure";
+import { payByDatesText, todayInWashington } from "@/lib/pay-by-date";
 import { lookupManager } from "@/lib/supabase";
 
 const slack = new WebClient(process.env.SLACK_BOT_TOKEN);
@@ -147,9 +149,19 @@ async function processNotice(fileId: string, channelId: string) {
     // notices for every property pointed at it. Read the document back and say
     // so loudly rather than letting a manager discover it at the courthouse.
     let declarationWarning: string | null = null;
+    let disclosureWarning: string | null = null;
     try {
-      const check = verifyDeclarationOfService(await fetchDocPages(newDocId));
+      const finished = await fetchDocument(newDocId);
+      const check = verifyDeclarationOfService(extractPages(finished));
       declarationWarning = declarationWarningText(check);
+      // Burien and SeaTac require their disclosure in 16-point bold type.
+      const disclosure = verifyCityDisclosure(finished, rules);
+      disclosureWarning = disclosureWarningText(disclosure, propertyData.jurisdiction, rules);
+      if (disclosure.required) {
+        console.log(
+          disclosure.ok ? "City disclosure type size verified." : `City disclosure check failed: ${disclosure.problems.join(" | ")}`
+        );
+      }
       console.log(
         check.ok
           ? "Declaration of Service verified."
@@ -164,7 +176,22 @@ async function processNotice(fileId: string, channelId: string) {
       );
       declarationWarning =
         ":warning: *Could not verify the Declaration of Service on this notice* — check the final page by hand before serving.";
+      if (rules.requiresCityPayOrVacateDisclosure && (rules.disclosureBold || rules.disclosureFontSizePt)) {
+        disclosureWarning = `:warning: *Could not check the ${propertyData.jurisdiction} disclosure's type size* — make sure it prints in ${rules.disclosureFontSizePt ?? 16}-point bold before serving.`;
+      }
     }
+
+    // The template's pay-by line is left blank because the service date is not known yet. Give the dates to write
+    // on it, worked out with five extra days when the notice is mailed (HB 1003) and weekends and holidays skipped.
+    let payByText: string | null = null;
+    const noticeDays = Number(propertyData.noticeDays);
+    if (Number.isInteger(noticeDays) && noticeDays > 0) {
+      payByText = payByDatesText(todayInWashington(), noticeDays);
+    } else {
+      console.warn(`Notice days "${propertyData.noticeDays}" is not a whole number — pay-by dates skipped`);
+    }
+
+    const warnings = [declarationWarning, disclosureWarning].filter((w): w is string => Boolean(w));
 
     // --- Step 10: Build channel notification ---
     const preflightList = rules.requiredPreflightChecks.map((c) => `• ${c}`).join("\n");
@@ -204,14 +231,10 @@ async function processNotice(fileId: string, channelId: string) {
             text: `:clipboard: *Required Preflight Checks — ${propertyData.jurisdiction}*\n${preflightList}${excludedWarning}`,
           },
         },
-        ...(declarationWarning
-          ? [
-              {
-                type: "section" as const,
-                text: { type: "mrkdwn" as const, text: declarationWarning },
-              },
-            ]
+        ...(payByText
+          ? [{ type: "section" as const, text: { type: "mrkdwn" as const, text: payByText } }]
           : []),
+        ...warnings.map((w) => ({ type: "section" as const, text: { type: "mrkdwn" as const, text: w } })),
         {
           type: "actions",
           elements: [
@@ -249,14 +272,10 @@ async function processNotice(fileId: string, channelId: string) {
           },
           // The manager is the one who prints and serves this, so the warning
           // has to reach them directly — not only the channel.
-          ...(declarationWarning
-            ? [
-                {
-                  type: "section" as const,
-                  text: { type: "mrkdwn" as const, text: declarationWarning },
-                },
-              ]
+          ...(payByText
+            ? [{ type: "section" as const, text: { type: "mrkdwn" as const, text: payByText } }]
             : []),
+          ...warnings.map((w) => ({ type: "section" as const, text: { type: "mrkdwn" as const, text: w } })),
           {
             type: "actions",
             elements: [

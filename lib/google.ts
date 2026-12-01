@@ -1,4 +1,4 @@
-import { google } from "googleapis";
+import { google, type docs_v1 } from "googleapis";
 import { extractPages } from "./declaration";
 
 function getAuthClient() {
@@ -209,11 +209,18 @@ export async function replaceTextInDoc(
  * page-delimited chunks, for verifying that what was generated is complete.
  */
 export async function fetchDocPages(docId: string): Promise<string[]> {
+  return extractPages(await fetchDocument(docId));
+}
+
+/**
+ * Reads a finished notice back in full: its text, page breaks, and the type size and bold of every piece of text.
+ */
+export async function fetchDocument(docId: string): Promise<docs_v1.Schema$Document> {
   const auth = getAuthClient();
   const docs = google.docs({ version: "v1", auth });
 
   const response = await docs.documents.get({ documentId: docId });
-  return extractPages(response.data);
+  return response.data;
 }
 
 /**
