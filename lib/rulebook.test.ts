@@ -97,6 +97,19 @@ test("gives up after the time limit rather than holding up the notice", async ()
   assert.ok(Date.now() - started < 2000);
 });
 
+test("gives up when the answer starts but its body stalls", async () => {
+  const stalled = (async () =>
+    new Response(new ReadableStream({ start(c) { c.enqueue(new TextEncoder().encode('{"ok":')); } }), {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    })) as typeof fetch;
+  const started = Date.now();
+  const r = await fetchRulebook(query, { secret: "k", fetchImpl: stalled, timeoutMs: 50 });
+  assert.equal(r.ok, false);
+  if (!r.ok) assert.equal(r.reason, "unreachable");
+  assert.ok(Date.now() - started < 2000);
+});
+
 test("when the rulebook isn't used, the bot's own rules go through unchanged and the message says so", () => {
   const local = getRulesForJurisdiction("Burien");
   const m = mergeRulebook(local, { ok: false, reason: "not_configured" }, 14, "Burien");

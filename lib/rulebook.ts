@@ -48,34 +48,56 @@ export async function fetchRulebook(
 
   const fetchImpl = options.fetchImpl ?? fetch;
   const controller = new AbortController();
+  // The limit covers reading the answer too, so a rulebook that sends headers and then stalls can't hold up a notice.
   const timer = setTimeout(() => controller.abort(), options.timeoutMs ?? 4000);
   let res: Response;
-  try {
-    res = await fetchImpl(`${baseUrl}/api/rules/resolve?${params}`, {
-      headers: { Authorization: `Bearer ${secret}` },
-      signal: controller.signal,
-      cache: "no-store",
-    });
-  } catch (err) {
-    return { ok: false, reason: "unreachable", detail: err instanceof Error ? err.message : String(err) };
-  } finally {
-    clearTimeout(timer);
-  }
-
-  if (res.status === 401 || res.status === 403 || res.status === 503) {
-    return { ok: false, reason: "rejected", detail: `HTTP ${res.status}` };
-  }
   let body: unknown;
   try {
-    body = await res.json();
-  } catch {
-    return { ok: false, reason: "bad_answer", detail: `HTTP ${res.status}, not JSON` };
+    try {
+      res = await fetchImpl(`${baseUrl}/api/rules/resolve?${params}`, {
+        headers: { Authorization: `Bearer ${secret}` },
+        signal: controller.signal,
+        cache: "no-store",
+      });
+    } catch (err) {
+      return { ok: false, reason: "unreachable", detail: err instanceof Error ? err.message : String(err) };
+    }
+    if (res.status === 401 || res.status === 403 || res.status === 503) {
+      return { ok: false, reason: "rejected", detail: `HTTP ${res.status}` };
+    }
+    try {
+      body = await readJson(res, controller.signal);
+    } catch (err) {
+      if (controller.signal.aborted) return { ok: false, reason: "unreachable", detail: "timed out reading the answer" };
+      return { ok: false, reason: "bad_answer", detail: `HTTP ${res.status}, not JSON${err instanceof Error ? `: ${err.message}` : ""}` };
+    }
+  } finally {
+    clearTimeout(timer);
   }
   if (res.status === 422) return { ok: false, reason: "no_rules", detail: messageOf(body) };
   if (!res.ok) return { ok: false, reason: "unreachable", detail: `HTTP ${res.status}` };
 
   const answer = parseAnswer(body);
   return answer ? { ok: true, answer } : { ok: false, reason: "bad_answer" };
+}
+
+/** Reads the JSON body, giving up as soon as the time limit passes even if the body stream ignores the abort. */
+function readJson(res: Response, signal: AbortSignal): Promise<unknown> {
+  return new Promise((resolve, reject) => {
+    if (signal.aborted) return reject(new Error("aborted"));
+    const onAbort = () => reject(new Error("aborted"));
+    signal.addEventListener("abort", onAbort, { once: true });
+    res.json().then(
+      (v) => {
+        signal.removeEventListener("abort", onAbort);
+        resolve(v);
+      },
+      (e) => {
+        signal.removeEventListener("abort", onAbort);
+        reject(e);
+      }
+    );
+  });
 }
 
 function messageOf(body: unknown): string | undefined {
