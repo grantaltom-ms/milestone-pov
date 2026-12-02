@@ -59,6 +59,8 @@ scripts/
 | `GOOGLE_MAPPING_SHEET_ID` | The ID portion of the mapping spreadsheet URL |
 | `SUPABASE_URL` | Supabase dashboard → Settings → API → Project URL |
 | `SUPABASE_SERVICE_ROLE_KEY` | Supabase dashboard → Settings → API → service_role key |
+| `RULES_API_SECRET` | The same value as `RULES_API_SECRET` in the POV app's Vercel project. Optional: without it the bot uses only its own city rules and says so in Slack |
+| `POV_APP_URL` | Optional. Where the POV app's rulebook lives; defaults to `https://wapov.dev` |
 
 Copy `.env.example` to `.env.local` and fill in all values.
 
