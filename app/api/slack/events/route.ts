@@ -5,6 +5,7 @@ import { parsePdfWithClaude } from "@/lib/claude";
 import { lookupProperty, copyTemplate, replaceTextInDoc, fetchDocument, docUrl } from "@/lib/google";
 import { calculateTotals, formatCurrency, buildReplacements } from "@/lib/notice";
 import { getRulesForJurisdiction, checkServiceableState } from "@/lib/city-rules";
+import { fetchRulebook, mergeRulebook } from "@/lib/rulebook";
 import { verifyDeclarationOfService, declarationWarningText, extractPages } from "@/lib/declaration";
 import { verifyCityDisclosure, disclosureWarningText } from "@/lib/disclosure";
 import { payByDatesText, todayInWashington } from "@/lib/pay-by-date";
@@ -121,13 +122,24 @@ async function processNotice(fileId: string, channelId: string) {
       return;
     }
 
-    // --- Step 6: Resolve manager's Slack user ID ---
-    const managerSlackId = manager
-      ? await getSlackUserId(manager.manager_email)
-      : null;
+    // --- Step 6: Resolve manager's Slack user ID, and ask the POV app's rulebook about this city ---
+    // Column H (jurisdiction) is the city whose law applies; column D is only the mailing city.
+    const place = propertyData.jurisdiction || propertyData.city;
+    const [managerSlackId, rulebook] = await Promise.all([
+      manager ? getSlackUserId(manager.manager_email) : Promise.resolve(null),
+      fetchRulebook({ state: propertyData.state, city: place }),
+    ]);
+    if (!rulebook.ok) console.warn(`Rulebook not used (${rulebook.reason}${rulebook.detail ? `: ${rulebook.detail}` : ""})`);
 
     // --- Step 7: Apply jurisdiction rules & calculate totals ---
-    const rules = getRulesForJurisdiction(propertyData.jurisdiction);
+    // The bot's own table is the floor; the rulebook can only add to it.
+    const merged = mergeRulebook(
+      getRulesForJurisdiction(propertyData.jurisdiction),
+      rulebook,
+      Number(propertyData.noticeDays),
+      place
+    );
+    const rules = merged.rules;
     const totals = calculateTotals(parsed, rules);
 
     if (totals.totalDue < 0) {
@@ -191,7 +203,7 @@ async function processNotice(fileId: string, channelId: string) {
       console.warn(`Notice days "${propertyData.noticeDays}" is not a whole number — pay-by dates skipped`);
     }
 
-    const warnings = [declarationWarning, disclosureWarning].filter((w): w is string => Boolean(w));
+    const warnings = [merged.noticeDaysWarning, declarationWarning, disclosureWarning].filter((w): w is string => Boolean(w));
 
     // --- Step 10: Build channel notification ---
     const preflightList = rules.requiredPreflightChecks.map((c) => `• ${c}`).join("\n");
@@ -235,6 +247,7 @@ async function processNotice(fileId: string, channelId: string) {
           ? [{ type: "section" as const, text: { type: "mrkdwn" as const, text: payByText } }]
           : []),
         ...warnings.map((w) => ({ type: "section" as const, text: { type: "mrkdwn" as const, text: w } })),
+        { type: "context", elements: [{ type: "mrkdwn", text: merged.sourceNote }] },
         {
           type: "actions",
           elements: [
