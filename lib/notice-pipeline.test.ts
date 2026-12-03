@@ -14,6 +14,7 @@ import type { ParsedNotice } from "./claude.ts";
 import { calculateTotals, buildReplacements, formatCurrency } from "./notice.ts";
 import { getRulesForJurisdiction, cityRules } from "./city-rules.ts";
 import { extractPages, verifyDeclarationOfService, type DocStructuralElement } from "./declaration.ts";
+import { noticePeriod } from "./notice-period.ts";
 
 /* ---------------- Template fixtures ---------------- */
 
@@ -287,5 +288,49 @@ describe("charges that are not rent, in every Washington city", () => {
     const first = generateNotice(withFees(), "Burien", goodTemplate()).text;
     for (let i = 0; i < 10; i++) assert.equal(generateNotice(withFees(), "Burien", goodTemplate()).text, first);
     assert.equal(getRulesForJurisdiction("Burien").disallowedDemandCategories?.length, 8);
+  });
+});
+
+describe("buildings that need 30 days whatever column G says", () => {
+  // The route works out the notice period first, then builds the notice with it, as here.
+  function generateWithPeriod(parsed: ParsedNotice, jurisdiction: string, sheetDays: string) {
+    const period = noticePeriod(sheetDays, jurisdiction, parsed);
+    return { period, ...generateNotice(parsed, jurisdiction, goodTemplate(), { noticeDays: period.days }) };
+  }
+  const voucherTenant = (i = 0) =>
+    tenant({
+      tenant_name: `Voucher Tenant ${i}`,
+      payments: [
+        { description: "KCHA HAP payment - March 2026", amount: 1500, date: "2026-03-03", category: "payment" },
+      ],
+    });
+
+  test("a voucher tenant's notice prints 30 days even when the sheet says 14", () => {
+    const { period, text, check } = generateWithPeriod(voucherTenant(), "Seattle", "14");
+    assert.equal(check.ok, true, check.problems.join(" | "));
+    assert.equal(period.raised, true);
+    assert.match(text, /30-DAY NOTICE TO PAY OR VACATE/);
+    assert.match(text, /thirty \(30\) days/);
+    assert.doesNotMatch(text, /fourteen \(14\)/);
+  });
+
+  test("an unincorporated King County notice prints 30 days and keeps fees off the demand", () => {
+    const { period, text, totals, check } = generateWithPeriod(tenant(), "Unincorporated King County", "14");
+    assert.equal(check.ok, true, check.problems.join(" | "));
+    assert.equal(period.days, "30");
+    assert.match(text, /30-DAY NOTICE TO PAY OR VACATE/);
+    // 2400 rent + 185 utilities + 150 parking - 500 paid; late and NSF fees stay off.
+    assert.equal(totals.totalDue, 2235);
+    assert.doesNotMatch(text, /NSF Fee|Late Fees/);
+    assert.match(getRulesForJurisdiction("Unincorporated King County").requiredPreflightChecks.join(" "), /King County's own Nonpayment Notice/);
+  });
+
+  test("a batch at one building: voucher tenants get 30 days, the others what the sheet says", () => {
+    for (let i = 0; i < 12; i++) {
+      const voucher = i % 3 === 0;
+      const { text, check } = generateWithPeriod(voucher ? voucherTenant(i) : tenant({ tenant_name: `Tenant ${i}` }), "Seattle", "14");
+      assert.equal(check.ok, true, `tenant ${i}: ${check.problems.join(" | ")}`);
+      assert.match(text, voucher ? /30-DAY NOTICE/ : /14-DAY NOTICE/, `tenant ${i}`);
+    }
   });
 });

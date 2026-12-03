@@ -155,6 +155,28 @@ export const cityRules: Record<string, CityRules> = {
       "Rent-increase rules handled separately — not part of pay-or-vacate notice",
     ],
   },
+
+  // Outside every city's limits in King County (White Center, Skyway, Fairwood and the like), even when the mailing
+  // city says Seattle, Renton or Kent. King County Code 12.25 (Ordinance 19311) gives tenants 30 days to pay, caps
+  // late fees at 1.5% of the monthly rent, and requires the county's statement in 16-point bold type (KCC 12.25.130),
+  // on the county's own Nonpayment Notice (kingcounty.gov/eviction-notices). The 30 days are applied in
+  // notice-period.ts, whatever column G says.
+  "Unincorporated King County": {
+
+    requiresCityPayOrVacateDisclosure: true,
+    disclosureFontSizePt: 16,
+    disclosureBold: true,
+    lateFeeCap: { type: "percentOfMonthlyRent", percent: 1.5 },
+    excludeLateFeesFromDemand: true,
+    disallowedDemandCategories: [...WA_NOT_RENT_CATEGORIES],
+    requiredPreflightChecks: [
+      "Template is King County's own Nonpayment Notice, with the county's 30-day statement in 16-point bold (KCC 12.25.130)",
+      "Building confirmed outside every city's limits (a Seattle, Renton or Kent mailing city doesn't decide this)",
+      "30-day notice period used (KCC 12.25.030(A)(1)(a))",
+      "Late fees excluded from demand (capped at 1.5% of monthly rent, KCC 12.25.060)",
+      "Compare with the current county form at kingcounty.gov/eviction-notices before serving",
+    ],
+  },
 };
 
 /**
