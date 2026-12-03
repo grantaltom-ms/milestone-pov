@@ -2,7 +2,8 @@
  * Checks that a finished notice prints the city's pay or vacate disclosure the way the city requires.
  *
  * Burien and SeaTac require the "You have N days to pay the rent required by this notice ... to avoid eviction"
- * statement in 16-point bold type. The bot copies a hand-kept Google Doc template for each city, so the only way to
+ * statement in 16-point bold type, and unincorporated King County requires its own "... you have 30 days to pay the
+ * rent required by this notice ... awarded to the landlord by a judge" statement the same way (KCC 12.25.130). The bot copies a hand-kept Google Doc template for each city, so the only way to
  * know the printed notice meets that rule is to read the finished document back, the same way the Declaration of
  * Service is checked (lib/declaration.ts).
  *
@@ -39,7 +40,8 @@ export interface DisclosureCheck {
 }
 
 const START = /you have \d+ days to pay the rent required by this notice/i;
-const END = /to avoid eviction/i;
+// Burien's and SeaTac's statement ends "to avoid eviction"; King County's ends "awarded to the landlord by a judge".
+const END = /to avoid eviction|awarded to the landlord by a judge/i;
 /** Google Docs' own size for normal text when a document does not set one. */
 const DOCS_DEFAULT_SIZE = 11;
 
@@ -70,7 +72,8 @@ export function verifyCityDisclosure(doc: StyledDoc, rules: CityRules): Disclosu
   const normal = named.get("NORMAL_TEXT") ?? {};
 
   const paragraphs = allParagraphs(doc.body?.content);
-  const startIndex = paragraphs.findIndex((p) => START.test(paragraphText(p)));
+  const start = rules.disclosureStart ?? START;
+  const startIndex = paragraphs.findIndex((p) => start.test(paragraphText(p)));
   if (startIndex === -1) {
     return {
       required: true,
@@ -103,6 +106,15 @@ export function verifyCityDisclosure(doc: StyledDoc, rules: CityRules): Disclosu
 /** The Slack warning for a disclosure that will not print as the city requires, or null when it is fine. */
 export function disclosureWarningText(check: DisclosureCheck, jurisdiction: string, rules: CityRules): string | null {
   if (check.ok) return null;
+  if (!check.found && /\bunincorporated king county\b/i.test(jurisdiction)) {
+    return (
+      `:warning: *This notice is not on King County's own Nonpayment Notice.* The county's 30-day statement ` +
+      `("you have 30 days to pay the rent required by this notice") wasn't found, and unincorporated King County ` +
+      `requires the county's form, with that statement in 16-point bold (KCC 12.25.130). Point column I for this ` +
+      `property at a template made from the county's form (kingcounty.gov/eviction-notices) and make the notice again ` +
+      `before serving.`
+    );
+  }
   const rule = [rules.disclosureFontSizePt ? `${rules.disclosureFontSizePt}-point` : "", rules.disclosureBold ? "bold" : ""]
     .filter(Boolean)
     .join(" ");

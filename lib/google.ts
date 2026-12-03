@@ -12,6 +12,10 @@ function getAuthClient() {
 
 export interface PropertyRecord {
   noticeDays: string;
+  /** Column C, the street address, for the King County parcel check. */
+  address: string;
+  /** Column F. */
+  zip: string;
   /** Column E. Gates generation — these forms are Washington-only. */
   state: string;
   jurisdiction: string;
@@ -149,6 +153,8 @@ export async function lookupProperty(
   const ownerAddress  = match[10] ?? "";  // K
   const city          = match[3] ?? "";   // D
   const state         = match[4] ?? "";   // E
+  const streetAddress = match[2] ?? "";   // C
+  const zip           = match[5] ?? "";   // F
 
   if (!templateDocId) {
     throw new Error(
@@ -156,7 +162,7 @@ export async function lookupProperty(
     );
   }
 
-  return { noticeDays, state, jurisdiction, templateDocId, city, ownerName, ownerAddress };
+  return { noticeDays, address: streetAddress, zip, state, jurisdiction, templateDocId, city, ownerName, ownerAddress };
 }
 
 /**

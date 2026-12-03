@@ -131,3 +131,52 @@ describe("city disclosure type size", () => {
     for (let i = 0; i < 10; i++) assert.equal(verifyCityDisclosure(d, burien).problems.length, 1);
   });
 });
+
+describe("unincorporated King County's own form", () => {
+  const county = getRulesForJurisdiction("Unincorporated King County");
+  const KCC =
+    "Pursuant to King County Code 12.25.030(A)(1)(a), you have 30 days to pay the rent required by this notice. After 30 days, the landlord is required by RCW 59.18.410(2) to allow you to pay the rent up to five court days after a judgement in an eviction proceeding, but you may be subject to a late fee, if a late fee is required in the rental agreement and any court costs incurred at the time of payment. Attorneys' fees may also be requested by the landlord and may be awarded to the landlord by a judge.\n";
+  const countyDoc = (statement: ReturnType<typeof para>) => ({
+    namedStyles: { styles: [{ namedStyleType: "NORMAL_TEXT", textStyle: { fontSize: { magnitude: 11, unit: "PT" } } }] },
+    body: {
+      content: [
+        para([{ text: "TOTAL AMOUNT DUE: $1,650.00\n", bold: true }]),
+        statement,
+        // The county's form goes on in normal type after the statement; that must not count against it.
+        para([{ text: "Any payment you make to the landlord must first be applied to the total amount due.\n" }]),
+        para([{ text: "HOW TO PAY\n" }]),
+      ],
+    },
+  });
+
+  test("the county's statement in 16-point bold passes, and the normal text after it isn't checked", () => {
+    const check = verifyCityDisclosure(countyDoc(para([{ text: KCC, bold: true, size: 16 }])), county);
+    assert.equal(check.required, true);
+    assert.equal(check.found, true);
+    assert.equal(check.ok, true, check.problems.join(" | "));
+  });
+
+  test("the county's statement in normal type is caught", () => {
+    const check = verifyCityDisclosure(countyDoc(para([{ text: KCC }])), county);
+    assert.equal(check.ok, false);
+    assert.match(disclosureWarningText(check, "Unincorporated King County", county) ?? "", /16-point bold/);
+  });
+
+  test("a statewide template used for a county building says the county's form is missing", () => {
+    const check = verifyCityDisclosure(doc([]), county);
+    assert.equal(check.found, false);
+    const warning = disclosureWarningText(check, "Unincorporated King County", county) ?? "";
+    assert.match(warning, /not on King County's own Nonpayment Notice/);
+    assert.match(warning, /column I/);
+  });
+
+  test("a Burien or SeaTac template on a county building doesn't pass as the county's form", () => {
+    const burien = "You have 30 days to pay the rent required by this notice ... before the hearing date to avoid eviction.\n";
+    const check = verifyCityDisclosure(doc([para([{ text: burien, bold: true, size: 16 }])]), county);
+    assert.equal(check.found, false);
+    assert.equal(check.ok, false);
+    assert.match(disclosureWarningText(check, "Unincorporated King County", county) ?? "", /not on King County's own Nonpayment Notice/);
+    // The same statement still passes where it belongs.
+    assert.equal(verifyCityDisclosure(doc([para([{ text: burien, bold: true, size: 16 }])]), getRulesForJurisdiction("Burien")).ok, true);
+  });
+});

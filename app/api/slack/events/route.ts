@@ -10,6 +10,8 @@ import { verifyDeclarationOfService, declarationWarningText, extractPages } from
 import { verifyCityDisclosure, disclosureWarningText } from "@/lib/disclosure";
 import { payByDatesText, todayInWashington } from "@/lib/pay-by-date";
 import { lookupManager } from "@/lib/supabase";
+import { noticePeriod } from "@/lib/notice-period";
+import { checkKingCountyParcel, parcelWarningText } from "@/lib/king-county-parcel";
 
 const slack = new WebClient(process.env.SLACK_BOT_TOKEN);
 
@@ -125,18 +127,28 @@ async function processNotice(fileId: string, channelId: string) {
     // --- Step 6: Resolve manager's Slack user ID, and ask the POV app's rulebook about this city ---
     // Column H (jurisdiction) is the city whose law applies; column D is only the mailing city.
     const place = propertyData.jurisdiction || propertyData.city;
-    const [managerSlackId, rulebook] = await Promise.all([
+    // King County's parcel records say which city, if any, the building is really in; column H is only checked
+    // against them, never changed.
+    const [managerSlackId, rulebook, parcel] = await Promise.all([
       manager ? getSlackUserId(manager.manager_email) : Promise.resolve(null),
       fetchRulebook({ state: propertyData.state, city: place }),
+      checkKingCountyParcel({ address: propertyData.address, city: propertyData.city, zip: propertyData.zip }),
     ]);
     if (!rulebook.ok) console.warn(`Rulebook not used (${rulebook.reason}${rulebook.detail ? `: ${rulebook.detail}` : ""})`);
+    if (parcel.status !== "found") console.log(`Parcel check: ${parcel.status}`);
+    const parcelWarning = parcelWarningText(parcel, propertyData.jurisdiction);
+
+    // A voucher tenant or unincorporated King County raises the notice to 30 days, whatever column G says.
+    const period = noticePeriod(propertyData.noticeDays, propertyData.jurisdiction, parsed);
+    if (period.raised) console.log(`Notice days raised from "${propertyData.noticeDays}" to ${period.days}`);
+    const property = { ...propertyData, noticeDays: period.days };
 
     // --- Step 7: Apply jurisdiction rules & calculate totals ---
     // The bot's own table is the floor; the rulebook can only add to it.
     const merged = mergeRulebook(
       getRulesForJurisdiction(propertyData.jurisdiction),
       rulebook,
-      Number(propertyData.noticeDays),
+      Number(property.noticeDays),
       place
     );
     const rules = merged.rules;
@@ -151,7 +163,7 @@ async function processNotice(fileId: string, channelId: string) {
     // --- Step 8: Copy template & replace placeholders ---
     const docTitle = `Pay or Vacate — ${parsed.tenant_name} — ${new Date().toLocaleDateString("en-US")}`;
     const newDocId = await copyTemplate(propertyData.templateDocId, docTitle);
-    const replacements = buildReplacements(parsed, totals, propertyData);
+    const replacements = buildReplacements(parsed, totals, property);
     await replaceTextInDoc(newDocId, replacements);
     console.log("Text replacements applied.");
 
@@ -196,14 +208,16 @@ async function processNotice(fileId: string, channelId: string) {
     // The template's pay-by line is left blank because the service date is not known yet. Give the dates to write
     // on it, worked out with five extra days when the notice is mailed (HB 1003) and weekends and holidays skipped.
     let payByText: string | null = null;
-    const noticeDays = Number(propertyData.noticeDays);
+    const noticeDays = Number(property.noticeDays);
     if (Number.isInteger(noticeDays) && noticeDays > 0) {
       payByText = payByDatesText(todayInWashington(), noticeDays);
     } else {
-      console.warn(`Notice days "${propertyData.noticeDays}" is not a whole number — pay-by dates skipped`);
+      console.warn(`Notice days "${property.noticeDays}" is not a whole number — pay-by dates skipped`);
     }
 
-    const warnings = [merged.noticeDaysWarning, declarationWarning, disclosureWarning].filter((w): w is string => Boolean(w));
+    const warnings = [parcelWarning, period.warning, merged.noticeDaysWarning, declarationWarning, disclosureWarning].filter(
+      (w): w is string => Boolean(w)
+    );
 
     // --- Step 10: Build channel notification ---
     const preflightList = rules.requiredPreflightChecks.map((c) => `• ${c}`).join("\n");
@@ -230,7 +244,7 @@ async function processNotice(fileId: string, channelId: string) {
             { type: "mrkdwn", text: `*Tenant:*\n${parsed.tenant_name}` },
             { type: "mrkdwn", text: `*Property:*\n${parsed.property}` },
             { type: "mrkdwn", text: `*Jurisdiction:*\n${propertyData.jurisdiction}` },
-            { type: "mrkdwn", text: `*Notice Period:*\n${propertyData.noticeDays} days` },
+            { type: "mrkdwn", text: `*Notice Period:*\n${property.noticeDays} days` },
             { type: "mrkdwn", text: `*Total Due:*\n${formatCurrency(totals.totalDue)}` },
             { type: "mrkdwn", text: `*Late Fees (excluded):*\n${formatCurrency(totals.lateFeeTotal)}` },
             ...(managerLine ? [{ type: "mrkdwn" as const, text: managerLine }] : []),
