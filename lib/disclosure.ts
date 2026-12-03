@@ -72,7 +72,8 @@ export function verifyCityDisclosure(doc: StyledDoc, rules: CityRules): Disclosu
   const normal = named.get("NORMAL_TEXT") ?? {};
 
   const paragraphs = allParagraphs(doc.body?.content);
-  const startIndex = paragraphs.findIndex((p) => START.test(paragraphText(p)));
+  const start = rules.disclosureStart ?? START;
+  const startIndex = paragraphs.findIndex((p) => start.test(paragraphText(p)));
   if (startIndex === -1) {
     return {
       required: true,

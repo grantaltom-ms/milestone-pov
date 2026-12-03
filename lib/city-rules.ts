@@ -12,6 +12,12 @@ export interface CityRules {
   requiresCityPayOrVacateDisclosure?: boolean;
   disclosureFontSizePt?: number;
   disclosureBold?: boolean;
+  /**
+   * How the required statement starts, when it is worded differently from the usual "You have N days to pay the rent
+   * required by this notice". King County's statement opens with its own code section, so a Burien or SeaTac template
+   * put on a county building isn't mistaken for the county's form.
+   */
+  disclosureStart?: RegExp;
   cityDisclosureTextMustBeAttorneyEditable?: boolean;
   lateFeeCap?: LateFeeCapRule;
   prohibitNoticePreparationFees?: boolean;
@@ -166,6 +172,7 @@ export const cityRules: Record<string, CityRules> = {
     requiresCityPayOrVacateDisclosure: true,
     disclosureFontSizePt: 16,
     disclosureBold: true,
+    disclosureStart: /king county code[\s\S]*you have \d+ days to pay the rent required by this notice/i,
     lateFeeCap: { type: "percentOfMonthlyRent", percent: 1.5 },
     excludeLateFeesFromDemand: true,
     disallowedDemandCategories: [...WA_NOT_RENT_CATEGORIES],

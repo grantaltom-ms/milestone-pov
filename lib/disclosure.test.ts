@@ -169,4 +169,14 @@ describe("unincorporated King County's own form", () => {
     assert.match(warning, /not on King County's own Nonpayment Notice/);
     assert.match(warning, /column I/);
   });
+
+  test("a Burien or SeaTac template on a county building doesn't pass as the county's form", () => {
+    const burien = "You have 30 days to pay the rent required by this notice ... before the hearing date to avoid eviction.\n";
+    const check = verifyCityDisclosure(doc([para([{ text: burien, bold: true, size: 16 }])]), county);
+    assert.equal(check.found, false);
+    assert.equal(check.ok, false);
+    assert.match(disclosureWarningText(check, "Unincorporated King County", county) ?? "", /not on King County's own Nonpayment Notice/);
+    // The same statement still passes where it belongs.
+    assert.equal(verifyCityDisclosure(doc([para([{ text: burien, bold: true, size: 16 }])]), getRulesForJurisdiction("Burien")).ok, true);
+  });
 });
